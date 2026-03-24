@@ -1,0 +1,55 @@
+name: Playwright Portfolio
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  portfolio-tests:
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    env:
+      PW_RUN_ID: portfolio-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Browsers
+        run: npx playwright install --with-deps
+
+      - name: Run portfolio suite
+        id: run_portfolio
+        continue-on-error: true
+        run: npm run test
+
+      - name: Build test summary
+        id: test_summary
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/build-run-summary.js --run-dir "test-results/run-${PW_RUN_ID}" --label "Playwright Portfolio"
+
+      - name: Publish summary to job
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cat "test-results/run-${PW_RUN_ID}/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload full Playwright run output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-portfolio-run
+          path: test-results/run-${{ env.PW_RUN_ID }}
+          retention-days: 30
+
+      - name: Fail workflow when suite fails
+        if: steps.run_portfolio.outcome == 'failure'
+        run: exit 1
